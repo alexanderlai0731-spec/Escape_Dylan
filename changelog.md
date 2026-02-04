@@ -80,9 +80,117 @@ This is a beginner-friendly summary of what changed and **why**. It’s written 
 
 ---
 
+## 7) Encounter stability and HUD correctness
+**What changed**
+- Player hidden state is now updated purely from the current tile, so it clears correctly when leaving hide/safe zones.
+- Encounter resolution (caught/near-miss/win) is guarded to fire once per overlap instead of spamming messages and timeouts.
+- Async narrative results are discarded if the world state changed since the request was made.
+
+**Where**
+- Encounter and HUD logic in [`App.tsx`](App.tsx:236).
+
+**Why it matters**
+- Players were seeing “stuck hidden” HUD states, repeated capture messages, and narration that contradicted the current position. These fixes make the game feel fair and coherent.
+
+---
+
+## 8) Movement input and proximity thrash fixes
+**What changed**
+- Keyboard input is rate-limited so holding a key produces controlled movement instead of OS-repeat sprinting.
+- Proximity-based effects trigger on band transitions (far/near/caught) instead of every tick.
+- Mini-map glitching is tied to proximity bands instead of per-tick distance noise.
+
+**Where**
+- Input and proximity handling in [`App.tsx`](App.tsx:302).
+- Mini-map effect gating in [`components/MiniMap.tsx`](components/MiniMap.tsx:1).
+
+**Why it matters**
+- Prevents runaway movement and visual jitter, keeping tension high without chaotic flicker or thrash.
+
+---
+
+## 9) Synchronized player/enemy updates
+**What changed**
+- Player moves and enemy moves now resolve in a single ordered update step to avoid back-to-back conflicting world states.
+- The enemy tick skips once when a player move just occurred.
+
+**Where**
+- World update coordination in [`App.tsx`](App.tsx:115).
+
+**Why it matters**
+- This removes oscillating proximity updates and makes encounters feel deterministic rather than “double-stepping.”
+
+---
+
+## 10) Enemy behavior redesign (patrol/alert/hunt)
+**What changed**
+- Dylan now uses a three-state model with timed transitions: patrol, alert, and hunt.
+- Noise events bias Dylan’s search rather than perfect omniscience.
+
+**Where**
+- Enemy state and movement resolver in [`App.tsx`](App.tsx:115).
+
+**Why it matters**
+- The enemy is still threatening, but not inevitable. Players can break pursuit, hide, and reposition.
+
+---
+
+## 11) Safe rooms reset pursuit and create breathing room
+**What changed**
+- Entering a safe room clears Dylan’s target and starts a short cooldown where he avoids adjacent tiles.
+
+**Where**
+- Safe-zone logic in [`App.tsx`](App.tsx:115).
+
+**Why it matters**
+- Safe rooms are no longer traps. They are tactical reset points that restore player agency.
+
+---
+
+## 12) Map layout expanded for loops and landmarks
+**What changed**
+- Added loop connectors, deeper branches, and more landmark rooms to encourage exploration.
+
+**Where**
+- Layout generation in [`utils/mapGenerator.ts`](utils/mapGenerator.ts:1).
+
+**Why it matters**
+- The map now offers escape routes and meaningful detours, reducing the “straight hallway chase” problem.
+
+---
+
+## 13) Progression cues and controls clarity
+**What changed**
+- Added control hints in the HUD and contextual tile messages for safe rooms, hiding, and locked exits.
+
+**Where**
+- HUD/header updates and movement hints in [`App.tsx`](App.tsx:487).
+
+**Why it matters**
+- Players understand what to do and why a location matters without needing a full tutorial.
+
+---
+
+## 14) Optional fog-of-war for stealth tension
+**What changed**
+- Added a toggleable fog-of-war that limits visibility radius on the mini-map.
+
+**Where**
+- Map rendering in [`components/MiniMap.tsx`](components/MiniMap.tsx:1).
+- HUD toggle in [`App.tsx`](App.tsx:487).
+
+**Why it matters**
+- Fog-of-war increases tension and rewards careful movement, while remaining optional for clarity.
+
+---
+
 ## Summary for the student
 - You can **share the link** and the game starts immediately.
 - AI is **extra flavor** and never required.
 - Deployment to GitHub Pages is **manual but straightforward**.
+- Movement and encounters are now **stable and fair**, not glitchy.
+- The enemy feels **threatening but not inevitable**.
+- The map invites **exploration** with loops and landmarks.
+- Controls and progression are **clearer** without heavy tutorials.
 
 If you want to learn more later, you can explore how the game talks to the AI in [`services/geminiService.ts`](services/geminiService.ts:1).

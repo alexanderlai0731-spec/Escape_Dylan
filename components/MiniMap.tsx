@@ -8,6 +8,8 @@ interface MiniMapProps {
   height: number;
   playerLocationId: string;
   dylanLocationId: string;
+  proximityBand?: 'far' | 'near' | 'caught';
+  fogOfWarEnabled?: boolean;
   onMove: (node: MapNode) => void;
   disabled: boolean;
 }
@@ -17,7 +19,7 @@ const GRID_WIDTH = 64 * CELL_SIZE;
 const GRID_HEIGHT = 48 * CELL_SIZE;
 
 export const MiniMap: React.FC<MiniMapProps> = ({ 
-  nodes, width, height, playerLocationId, dylanLocationId, onMove, disabled 
+  nodes, width, height, playerLocationId, dylanLocationId, proximityBand, fogOfWarEnabled, onMove, disabled 
 }) => {
   const playerNode = nodes.find(n => n.id === playerLocationId);
   const dylanNode = nodes.find(n => n.id === dylanLocationId);
@@ -28,7 +30,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   // Calculate proximity for glitch effect
   const dist = playerNode && dylanNode ? Math.abs(playerNode.x - dylanNode.x) + Math.abs(playerNode.y - dylanNode.y) : 100;
   const glitchIntensity = Math.max(0, 8 - dist); // 0 to 8 (8 is closest)
-  const isGlitching = glitchIntensity > 3;
+  const isGlitching = proximityBand ? proximityBand !== 'far' : glitchIntensity > 3;
 
   useEffect(() => {
     prevPlayerRef.current = playerNode;
@@ -109,7 +111,8 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                 const distanceToPlayer = playerNode ? Math.abs(playerNode.x - node.x) + Math.abs(playerNode.y - node.y) : 0;
                 
                 // Increased visibility distance for wider view
-                const opacity = distanceToPlayer > 12 ? 'opacity-0' : distanceToPlayer > 8 ? 'opacity-40' : (!reachable && node.id !== playerNode?.id) ? 'opacity-80' : 'opacity-100';
+                const fogOpacity = distanceToPlayer > 12 ? 'opacity-0' : distanceToPlayer > 8 ? 'opacity-40' : (!reachable && node.id !== playerNode?.id) ? 'opacity-80' : 'opacity-100';
+                const opacity = fogOfWarEnabled ? fogOpacity : 'opacity-100';
 
                 // Glitch Offset for individual nodes
                 const glitchOffset = isGlitching && Math.random() > 0.8 ? `translate(${Math.random()*4 - 2}px, ${Math.random()*4 - 2}px)` : '';

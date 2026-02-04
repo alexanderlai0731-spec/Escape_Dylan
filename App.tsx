@@ -58,6 +58,24 @@ const App: React.FC = () => {
 
   // Graph for pathfinding
   const adjacencyGraph = useRef<Record<string, string[]>>({});
+  const worldRef = useRef<GameWorld | null>(null);
+  const viewRef = useRef(view);
+  const endPendingRef = useRef(false);
+  const encounterRef = useRef<{ key: string | null; type: 'collision' | 'near' | null }>({ key: null, type: null });
+  const playerMoveTickRef = useRef(false);
+  const lastMoveTimeRef = useRef(0);
+  const proximityBandRef = useRef<'far' | 'near' | 'caught'>('far');
+  const lastNoiseRef = useRef<{ nodeId: string | null; expiresAt: number }>({ nodeId: null, expiresAt: 0 });
+  const safeCooldownUntilRef = useRef(0);
+  const safeBufferRef = useRef<Set<string>>(new Set());
+  const lastTileHintRef = useRef<string | null>(null);
+  const dylanNextMoveAtRef = useRef(0);
+  const dylanStateRef = useRef<{
+    mode: 'patrol' | 'alert' | 'hunt';
+    huntUntil: number;
+    alertUntil: number;
+    lastKnownPlayerId: string | null;
+  }>({ mode: 'patrol', huntUntil: 0, alertUntil: 0, lastKnownPlayerId: null });
   
   // We keep track of the game state for UI, but movement updates local variables immediately
   const [gameState, setGameState] = useState<GameStateResponse>({
@@ -74,6 +92,8 @@ const App: React.FC = () => {
     turnCount: 0,
     isHidden: false
   });
+
+  const [fogOfWarEnabled, setFogOfWarEnabled] = useState(false);
 
   const [endResult, setEndResult] = useState<'WIN' | 'LOSE'>('LOSE');
 
@@ -97,6 +117,121 @@ const App: React.FC = () => {
     }
   }, []);
 
+  useEffect(() => {
+    worldRef.current = world;
+  }, [world]);
+
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  const emitNoise = useCallback((nodeId: string, durationMs: number) => {
+    lastNoiseRef.current = { nodeId, expiresAt: Date.now() + durationMs };
+  }, []);
+
+  const resolveDylanMove = (currentWorld: GameWorld): GameWorld => {
+    const now = Date.now();
+    const dylanId = currentWorld.dylanLocationId;
+    const playerId = currentWorld.playerLocationId;
+    const playerNode = currentWorld.nodes.find(n => n.id === playerId);
+    const dylanNode = currentWorld.nodes.find(n => n.id === dylanId);
+    if (!playerNode || !dylanNode) return currentWorld;
+    const dist = getDistance(playerNode, dylanNode);
+    const playerHidden = playerNode.type === 'hide' || playerNode.type === 'safe';
+    const playerInSafe = playerNode.type === 'safe';
+
+    const dylanState = dylanStateRef.current;
+    if (dylanState.mode === 'hunt' && now > dylanState.huntUntil) {
+      dylanState.mode = 'alert';
+      dylanState.alertUntil = now + 5000;
+    }
+    if (dylanState.mode === 'alert' && now > dylanState.alertUntil) {
+      dylanState.mode = 'patrol';
+      dylanState.lastKnownPlayerId = null;
+    }
+
+    if (playerInSafe) {
+      dylanState.mode = 'patrol';
+      dylanState.lastKnownPlayerId = null;
+      safeCooldownUntilRef.current = Math.max(safeCooldownUntilRef.current, now + 5000);
+    } else if (!playerHidden) {
+      if (dist <= 2) {
+        dylanState.mode = 'hunt';
+        dylanState.huntUntil = now + 8000;
+        dylanState.lastKnownPlayerId = playerId;
+      } else if (dist <= 5 && dylanState.mode !== 'hunt') {
+        dylanState.mode = 'alert';
+        dylanState.alertUntil = now + 6000;
+        dylanState.lastKnownPlayerId = playerId;
+      }
+    }
+
+    const noise = lastNoiseRef.current;
+    if (!playerInSafe && noise.nodeId && noise.expiresAt > now && dylanState.mode !== 'hunt') {
+      dylanState.mode = 'alert';
+      dylanState.alertUntil = Math.max(dylanState.alertUntil, now + 5000);
+    }
+
+    const modeDelay = dylanState.mode === 'patrol' ? 800 : dylanState.mode === 'alert' ? 600 : 400;
+    if (now < dylanNextMoveAtRef.current) return currentWorld;
+    dylanNextMoveAtRef.current = now + modeDelay;
+
+    // 5% Chance to stand still/listen
+    if (Math.random() < 0.05) return currentWorld;
+
+    let targetId: string | null = null;
+    if (dylanState.mode === 'hunt') {
+      targetId = playerId;
+    } else if (dylanState.mode === 'alert') {
+      if (noise.nodeId && noise.expiresAt > now) {
+        targetId = noise.nodeId;
+      } else if (dylanState.lastKnownPlayerId) {
+        targetId = dylanState.lastKnownPlayerId;
+      }
+    }
+
+    // Smart Pathfinding: Find next step towards target
+    let nextStepId = targetId ? getNextStepTowards(dylanId, targetId, adjacencyGraph.current) : null;
+
+    // --- SAFE ZONE LOGIC ---
+    // Dylan cannot enter Safe Zones
+    if (nextStepId) {
+      const nextNode = currentWorld.nodes.find(n => n.id === nextStepId);
+      if (nextNode && nextNode.type === 'safe') {
+        // Path blocked by safe zone forcefield. Dylan waits or patrols.
+        nextStepId = null;
+      }
+      if (nextStepId && now < safeCooldownUntilRef.current && safeBufferRef.current.has(nextStepId)) {
+        nextStepId = null;
+      }
+    }
+
+    if (nextStepId) {
+      return { ...currentWorld, dylanLocationId: nextStepId };
+    }
+
+    // Fallback: Wander randomly to non-safe nodes
+    const neighbors = adjacencyGraph.current[dylanId] || [];
+    const validNeighbors = neighbors.filter(nid => {
+      const n = currentWorld.nodes.find(node => node.id === nid);
+      const blockedBySafeCooldown = now < safeCooldownUntilRef.current && safeBufferRef.current.has(nid);
+      return n && n.type !== 'safe' && !blockedBySafeCooldown;
+    });
+
+    if (validNeighbors.length > 0) {
+      const random = validNeighbors[Math.floor(Math.random() * validNeighbors.length)];
+      return { ...currentWorld, dylanLocationId: random };
+    }
+
+    return currentWorld;
+  };
+
+  const getProximityBand = (distance: number) => {
+    if (distance === 0) return 'caught';
+    if (distance === 1) return 'near';
+    return 'far';
+  };
+
   const handleKeySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (apiKey.trim()) {
@@ -115,6 +250,13 @@ const App: React.FC = () => {
     setView('GAME');
     setMessages([]);
     setPlayerStats({ inventory: [], stealth: INITIAL_STEALTH, turnCount: 0, isHidden: false });
+    endPendingRef.current = false;
+    encounterRef.current = { key: null, type: null };
+    lastNoiseRef.current = { nodeId: null, expiresAt: 0 };
+    safeCooldownUntilRef.current = 0;
+    lastTileHintRef.current = null;
+    dylanNextMoveAtRef.current = 0;
+    dylanStateRef.current = { mode: 'patrol', huntUntil: 0, alertUntil: 0, lastKnownPlayerId: null };
     
     const newWorld = generateSchoolMap();
     setWorld(newWorld);
@@ -178,6 +320,13 @@ const App: React.FC = () => {
     });
     
     adjacencyGraph.current = graph;
+    const safeNodes = world.nodes.filter(n => n.type === 'safe').map(n => n.id);
+    const safeBuffer = new Set<string>(safeNodes);
+    safeNodes.forEach(id => {
+      const neighbors = graph[id] || [];
+      neighbors.forEach(nid => safeBuffer.add(nid));
+    });
+    safeBufferRef.current = safeBuffer;
   }, [world?.nodes]); // Only rebuild if nodes array changes (new game)
 
   // --------------------------------------------------------------------------
@@ -191,41 +340,12 @@ const App: React.FC = () => {
       setWorld(currentWorld => {
         if (!currentWorld) return null;
 
-        const dylanId = currentWorld.dylanLocationId;
-        const playerId = currentWorld.playerLocationId;
-        
-        // 5% Chance to stand still/listen
-        if (Math.random() < 0.05) return currentWorld;
-
-        // Smart Pathfinding: Find next step towards player
-        let nextStepId = getNextStepTowards(dylanId, playerId, adjacencyGraph.current);
-
-        // --- SAFE ZONE LOGIC ---
-        // Dylan cannot enter Safe Zones
-        if (nextStepId) {
-            const nextNode = currentWorld.nodes.find(n => n.id === nextStepId);
-            if (nextNode && nextNode.type === 'safe') {
-                // Path blocked by safe zone forcefield. Dylan waits or patrols.
-                nextStepId = null;
-            }
+        if (playerMoveTickRef.current) {
+          playerMoveTickRef.current = false;
+          return currentWorld;
         }
 
-        if (nextStepId) {
-           return { ...currentWorld, dylanLocationId: nextStepId };
-        } else {
-           // Fallback: Wander randomly to non-safe nodes
-           const neighbors = adjacencyGraph.current[dylanId] || [];
-           const validNeighbors = neighbors.filter(nid => {
-              const n = currentWorld.nodes.find(node => node.id === nid);
-              return n && n.type !== 'safe';
-           });
-
-           if (validNeighbors.length > 0) {
-               const random = validNeighbors[Math.floor(Math.random() * validNeighbors.length)];
-               return { ...currentWorld, dylanLocationId: random };
-           }
-        }
-        return currentWorld;
+        return resolveDylanMove(currentWorld);
       });
     }, tickRate);
 
@@ -247,16 +367,35 @@ const App: React.FC = () => {
     const dist = getDistance(playerNode, dylanNode);
     const isHidden = playerNode.type === 'hide';
     const isSafe = playerNode.type === 'safe';
+    if (isSafe) {
+      dylanStateRef.current.mode = 'patrol';
+      dylanStateRef.current.lastKnownPlayerId = null;
+    }
+    const proximityBand = getProximityBand(dist);
 
     // 1. Update Player Hidden State
-    setPlayerStats(prev => (prev.isHidden === isHidden || isSafe ? prev : { ...prev, isHidden: isHidden || isSafe }));
+    setPlayerStats(prev => (prev.isHidden === (isHidden || isSafe) ? prev : { ...prev, isHidden: isHidden || isSafe }));
 
     // 2. Update Proximity HUD
     const prox = Math.max(0, 100 - (dist * 10));
     setGameState(prev => ({ ...prev, dylan_proximity: prox }));
 
+    const encounterKey = `${world.playerLocationId}|${world.dylanLocationId}`;
+    if (dist > 1) {
+      encounterRef.current = { key: null, type: null };
+    }
+
+    if (endPendingRef.current) return;
+
+    const bandChanged = proximityBandRef.current !== proximityBand;
+    if (bandChanged) {
+      proximityBandRef.current = proximityBand;
+    }
+
     // 3. Collision / Encounter Logic
     if (dist === 0) {
+        if (encounterRef.current.type === 'collision' && encounterRef.current.key === encounterKey) return;
+        encounterRef.current = { key: encounterKey, type: 'collision' };
         if (isSafe) {
             // Should theoretically be impossible due to movement logic, but handled for safety
             setMessages(prev => [...prev, { role: 'model', text: "He stares at you from the doorway, unable to enter." }]);
@@ -264,6 +403,7 @@ const App: React.FC = () => {
             // Hiding Logic: Chance to survive
             if (Math.random() > 0.7) { 
                 // CAUGHT in locker (30% chance per tick he is on tile)
+                endPendingRef.current = true;
                 setEndResult('LOSE');
                 setMessages(prev => [...prev, { role: 'model', text: "METAL SCREECHES. He found you inside." }]);
                 setTimeout(() => setView('END'), 1500);
@@ -278,11 +418,15 @@ const App: React.FC = () => {
             }
         } else {
             // CAUGHT in open
+            endPendingRef.current = true;
             setEndResult('LOSE');
             setMessages(prev => [...prev, { role: 'model', text: "A cold hand grabs your shoulder..." }]);
             setTimeout(() => setView('END'), 1500);
         }
     } else if (dist === 1) {
+        if (encounterRef.current.type === 'near' && encounterRef.current.key === encounterKey) return;
+        if (!bandChanged) return;
+        encounterRef.current = { key: encounterKey, type: 'near' };
         // Near miss warning (optional flavor)
          setMessages(prev => {
              const last = prev[prev.length - 1];
@@ -302,12 +446,20 @@ const App: React.FC = () => {
   const handlePlayerMove = useCallback((targetNode: MapNode) => {
     if (!world || view !== 'GAME') return;
 
+    const now = Date.now();
+    if (now - lastMoveTimeRef.current < 180) return;
+    lastMoveTimeRef.current = now;
+
+    emitNoise(targetNode.id, 3000);
+
     // Move Player
-    setWorld(prev => ({ ...prev!, playerLocationId: targetNode.id }));
+    playerMoveTickRef.current = true;
+    setWorld(prev => resolveDylanMove({ ...prev!, playerLocationId: targetNode.id }));
     setPlayerStats(prev => ({ ...prev, turnCount: prev.turnCount + 1 }));
 
     // Interaction Checks (Keys, Exits)
-    if (targetNode.type === 'exit' && playerStats.inventory.includes('Iron Gate Key')) {
+    if (!endPendingRef.current && targetNode.type === 'exit' && playerStats.inventory.includes('Iron Gate Key')) {
+        endPendingRef.current = true;
         setEndResult('WIN');
         setMessages(prev => [...prev, { role: 'model', text: "The rusted gate groans open. You run into the night." }]);
         setTimeout(() => setView('END'), 1500);
@@ -316,6 +468,17 @@ const App: React.FC = () => {
     if (targetNode.id === world.exitKeyLocationId && !playerStats.inventory.includes('Iron Gate Key')) {
         setPlayerStats(prev => ({ ...prev, inventory: [...prev.inventory, 'Iron Gate Key'] }));
         setMessages(prev => [...prev, { role: 'model', text: "You found the IRON GATE KEY." }]);
+    }
+
+    if (lastTileHintRef.current !== targetNode.id) {
+      if (targetNode.type === 'safe') {
+        setMessages(prev => [...prev, { role: 'model', text: "Safe Room. Your presence fades from his senses." }]);
+      } else if (targetNode.type === 'hide') {
+        setMessages(prev => [...prev, { role: 'model', text: "A hiding spot. You can hold your breath here." }]);
+      } else if (targetNode.type === 'exit' && !playerStats.inventory.includes('Iron Gate Key')) {
+        setMessages(prev => [...prev, { role: 'model', text: "The gate is locked. Find the key." }]);
+      }
+      lastTileHintRef.current = targetNode.id;
     }
 
     // AI Narrative Trigger (Debounced by logic, only on significant moves)
@@ -332,23 +495,36 @@ const App: React.FC = () => {
   const triggerAiContext = async (playerNode: MapNode, dylanId: string, dist: number, hidden: boolean) => {
      if (loading) return; 
      if (!aiEnabled) return;
+
+      const currentWorld = world;
+      if (!currentWorld) return;
+
+      const snapshotPlayerId = playerNode.id;
+      const snapshotDylanId = dylanId;
+      const snapshotHidden = hidden;
+      
+      const dylanNode = currentWorld.nodes.find(n => n.id === dylanId);
+      const context = `
+        Player moved to: ${playerNode.name} (${playerNode.type}).
+        Is Hidden: ${hidden}.
+        Dylan Location: ${dylanNode?.name}.
+        Distance: ${dist}.
+        Key Found: ${playerStats.inventory.includes('Iron Gate Key')}.
+      `;
      
-     const dylanNode = world!.nodes.find(n => n.id === dylanId);
-     const context = `
-       Player moved to: ${playerNode.name} (${playerNode.type}).
-       Is Hidden: ${hidden}.
-       Dylan Location: ${dylanNode?.name}.
-       Distance: ${dist}.
-       Key Found: ${playerStats.inventory.includes('Iron Gate Key')}.
-     `;
-     
-     try {
-       const action = hidden ? "Hide inside" : `Look around ${playerNode.name}`;
-       const response = await geminiService.sendAction(action, context);
-       setMessages(prev => [...prev, { role: 'model', text: response.narrative }]);
-     } catch(e) {
-       console.error("AI Background update failed", e);
-     }
+      try {
+        const action = hidden ? "Hide inside" : `Look around ${playerNode.name}`;
+        const response = await geminiService.sendAction(action, context);
+        const latestWorld = worldRef.current;
+        if (!latestWorld || viewRef.current !== 'GAME') return;
+        if (latestWorld.playerLocationId !== snapshotPlayerId || latestWorld.dylanLocationId !== snapshotDylanId) return;
+        const latestPlayerNode = latestWorld.nodes.find(n => n.id === latestWorld.playerLocationId);
+        const latestHidden = latestPlayerNode ? (latestPlayerNode.type === 'hide' || latestPlayerNode.type === 'safe') : false;
+        if (latestHidden !== snapshotHidden) return;
+        setMessages(prev => [...prev, { role: 'model', text: response.narrative }]);
+      } catch(e) {
+        console.error("AI Background update failed", e);
+      }
   };
 
   // Manual Actions (Search/Listen) - These ARE blocking
@@ -365,6 +541,9 @@ const App: React.FC = () => {
      const playerNode = world.nodes.find(n => n.id === world.playerLocationId)!;
      const dylanNode = world.nodes.find(n => n.id === world.dylanLocationId)!;
      const dist = getDistance(playerNode, dylanNode);
+     const snapshotPlayerId = playerNode.id;
+     const snapshotDylanId = dylanNode.id;
+     const snapshotHidden = playerStats.isHidden;
 
      const context = `
        Action: ${actionText}.
@@ -375,6 +554,13 @@ const App: React.FC = () => {
 
      try {
         const response = await geminiService.sendAction(actionText, context);
+        const latestWorld = worldRef.current;
+        if (!latestWorld || viewRef.current !== 'GAME') return;
+        if (latestWorld.playerLocationId !== snapshotPlayerId || latestWorld.dylanLocationId !== snapshotDylanId) return;
+        const latestPlayerNode = latestWorld.nodes.find(n => n.id === latestWorld.playerLocationId);
+        const latestHidden = latestPlayerNode ? (latestPlayerNode.type === 'hide' || latestPlayerNode.type === 'safe') : false;
+        if (latestHidden !== snapshotHidden) return;
+
         setGameState(response);
         setMessages(prev => [...prev, { role: 'model', text: response.narrative }]);
         
@@ -384,9 +570,9 @@ const App: React.FC = () => {
                  inventory: prev.inventory.includes(response.inventory_update!) ? prev.inventory : [...prev.inventory, response.inventory_update!] 
              }));
         }
-     } finally {
+      } finally {
         setLoading(false);
-     }
+      }
   };
 
   // Keyboard Listener
@@ -496,13 +682,20 @@ const App: React.FC = () => {
          </div>
 
          {/* LAYER 2: UI Header */}
-         <header className="h-14 border-b border-[#292524]/50 flex justify-between items-center px-6 shrink-0 z-30 bg-[#1c1917]/60 backdrop-blur-md">
-            <h2 className="font-horror text-xl tracking-widest text-[#d6d3d1] drop-shadow-md">DETENTION <span className="text-[#a8a29e] text-sm font-serif ml-2">// {currentPlayerNode.name}</span></h2>
-            <div className="flex items-center gap-6">
-               <span className="font-mono text-xs text-[#a8a29e] bg-black/40 px-2 py-1 rounded">TURN: {playerStats.turnCount}</span>
-               <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setView('MENU')}>ABANDON</Button>
-            </div>
-         </header>
+          <header className="h-14 border-b border-[#292524]/50 flex justify-between items-center px-6 shrink-0 z-30 bg-[#1c1917]/60 backdrop-blur-md">
+             <h2 className="font-horror text-xl tracking-widest text-[#d6d3d1] drop-shadow-md">DETENTION <span className="text-[#a8a29e] text-sm font-serif ml-2">// {currentPlayerNode.name}</span></h2>
+             <div className="flex items-center gap-6">
+                <span className="font-mono text-xs text-[#a8a29e] bg-black/40 px-2 py-1 rounded">TURN: {playerStats.turnCount}</span>
+                <span className="font-mono text-[10px] text-[#a8a29e] bg-black/40 px-2 py-1 rounded">WASD/ARROWS • CLICK TO MOVE</span>
+                <button
+                  className="font-mono text-[10px] text-[#a8a29e] bg-black/40 px-2 py-1 rounded border border-[#44403c]/70"
+                  onClick={() => setFogOfWarEnabled(prev => !prev)}
+                >
+                  FOG: {fogOfWarEnabled ? 'ON' : 'OFF'}
+                </button>
+                <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setView('MENU')}>ABANDON</Button>
+             </div>
+          </header>
   
          <main className="flex-1 flex flex-col md:flex-row overflow-hidden relative z-20">
             
@@ -514,15 +707,17 @@ const App: React.FC = () => {
                </div>
 
                <div className="absolute inset-0 z-10">
-                 <MiniMap 
-                   nodes={world.nodes}
-                   width={world.width}
-                   height={world.height}
-                   playerLocationId={world.playerLocationId}
-                   dylanLocationId={world.dylanLocationId}
-                   onMove={handlePlayerMove}
-                   disabled={false}
-                 />
+                  <MiniMap 
+                    nodes={world.nodes}
+                    width={world.width}
+                    height={world.height}
+                    playerLocationId={world.playerLocationId}
+                    dylanLocationId={world.dylanLocationId}
+                    proximityBand={proximityBandRef.current}
+                    fogOfWarEnabled={fogOfWarEnabled}
+                    onMove={handlePlayerMove}
+                    disabled={false}
+                  />
                </div>
             </div>
   

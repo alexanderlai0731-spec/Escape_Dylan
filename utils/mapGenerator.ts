@@ -26,6 +26,14 @@ export const generateSchoolMap = (): GameWorld => {
   // Entrance Path
   addNode(30, 11, 'start', 'School Entrance Steps');
   addNode(30, 12, 'start', 'School Gates');
+  // Northern Loop connector
+  for (let y = 8; y <= 12; y++) {
+      addNode(24, y, 'hall', 'North Service Hall');
+      addNode(36, y, 'hall', 'North Service Hall');
+  }
+  for (let x = 24; x <= 36; x++) {
+      addNode(x, 8, 'hall', 'North Service Hall');
+  }
 
   // Classrooms (Top Row - North of Hall)
   const classesTop = ['History 1A', 'Math 1A', 'Math 1B', 'Literature A', 'Civics', 'English 1A', 'Storage 1F'];
@@ -64,6 +72,15 @@ export const generateSchoolMap = (): GameWorld => {
   addNode(6, 16, 'library', 'Stacks (N-Z)');
   addNode(8, 15, 'library', 'Reading Area');
   addNode(8, 17, 'library', 'Rare Books Section');
+  addNode(7, 15, 'library', 'Archive Nook');
+  addNode(7, 17, 'library', 'Whispering Alcove');
+
+  // West Loop connector to courtyard
+  addNode(12, 18, 'hall', 'West Courtyard Gate');
+  addNode(13, 18, 'hall', 'West Courtyard Gate');
+  addNode(14, 18, 'hall', 'West Courtyard Gate');
+  addNode(14, 19, 'hall', 'West Courtyard Gate');
+  addNode(14, 20, 'hall', 'West Courtyard Gate');
 
   // Admin Offices (Lower West Wing)
   addNode(9, 25, 'office', 'Faculty Room');
@@ -90,6 +107,13 @@ export const generateSchoolMap = (): GameWorld => {
   addNode(51, 30, 'room', 'Music Room');
   addNode(52, 30, 'room', 'Piano Storage');
 
+  // East Loop connector to courtyard
+  addNode(46, 18, 'hall', 'East Courtyard Gate');
+  addNode(47, 18, 'hall', 'East Courtyard Gate');
+  addNode(48, 18, 'hall', 'East Courtyard Gate');
+  addNode(48, 19, 'hall', 'East Courtyard Gate');
+  addNode(48, 20, 'hall', 'East Courtyard Gate');
+
   // --- 4. CENTRAL COURTYARD ---
   // Paths crossing the middle
   for (let y = 11; y <= 35; y++) {
@@ -104,6 +128,8 @@ export const generateSchoolMap = (): GameWorld => {
   // Features
   addNode(20, 16, 'hall', 'Old Banyan Tree');
   addNode(40, 28, 'hall', 'Stone Garden');
+  addNode(26, 24, 'hall', 'Dry Fountain');
+  addNode(34, 24, 'hall', 'Courtyard Shrine');
 
   // --- 5. SOUTH COMPLEX (Cafeteria & Dorms) ---
   
@@ -117,6 +143,8 @@ export const generateSchoolMap = (): GameWorld => {
   addNode(4, 33, 'cafeteria', 'Kitchen');
   addNode(4, 34, 'cafeteria', 'Pantry');
   addNode(3, 33, 'cafeteria', 'Cold Storage');
+  addNode(6, 34, 'cafeteria', 'Service Pantry');
+  addNode(7, 34, 'hall', 'Loading Alcove');
 
   // Walkway connecting East Wing bottom to Dorms
   for (let x = 50; x <= 55; x++) addNode(x, 32, 'hall', 'Covered Walkway East');
@@ -130,6 +158,8 @@ export const generateSchoolMap = (): GameWorld => {
   }
   addNode(55, 43, 'safe', 'Warden Office (Safe Zone)'); // SAFE ZONE 3
   addNode(56, 43, 'room', 'Laundry Room');
+  addNode(54, 42, 'room', 'Night Study');
+  addNode(56, 41, 'room', 'Quiet Lounge');
 
   // --- 6. GYM / AUDITORIUM (Separate Building South-Center) ---
   // Connected via Central Path (x=30, y=35)
@@ -152,6 +182,8 @@ export const generateSchoolMap = (): GameWorld => {
   addNode(29, 45, 'gym', 'Stage Left');
   addNode(31, 45, 'gym', 'Stage Right');
   addNode(30, 46, 'gym', 'Backstage');
+  addNode(28, 46, 'gym', 'Prop Closet');
+  addNode(32, 46, 'gym', 'Lighting Booth');
 
   // --- 7. THE FORBIDDEN AREA (The Old Building) ---
   // Accessible via a hidden path behind the East Wing (Top Right)
@@ -171,6 +203,8 @@ export const generateSchoolMap = (): GameWorld => {
   addNode(57, 6, 'room', 'Abandoned Shrine');
   addNode(58, 6, 'room', 'Incense Room');
   addNode(58, 5, 'exit', 'Old Basement Entrance'); // EXIT
+  addNode(57, 5, 'room', 'Crumbling Antechamber');
+  addNode(56, 5, 'hall', 'Collapsed Hallway');
 
   // --- OBJECTIVES ---
   // Key Logic - random spot in offices or special rooms
