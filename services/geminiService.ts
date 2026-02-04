@@ -26,6 +26,10 @@ export class GeminiService {
     this.ai = new GoogleGenAI({ apiKey });
   }
 
+  isInitialized() {
+    return !!this.ai;
+  }
+
   startNewGame() {
     if (!this.ai) {
       throw new Error("Gemini AI not initialized. Please provide an API Key.");

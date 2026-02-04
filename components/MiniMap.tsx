@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { MapNode } from '../types';
 import { DoorOpen, Trees, Coffee, FileText, Music, FlaskConical, Palette, Archive, Shield } from 'lucide-react';
 
@@ -12,8 +12,6 @@ interface MiniMapProps {
   disabled: boolean;
 }
 
-type Direction = 'N' | 'S' | 'E' | 'W';
-
 const CELL_SIZE = 75; // px
 const GRID_WIDTH = 64 * CELL_SIZE; 
 const GRID_HEIGHT = 48 * CELL_SIZE;
@@ -25,8 +23,6 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   const dylanNode = nodes.find(n => n.id === dylanLocationId);
 
   // Direction State
-  const [playerDir, setPlayerDir] = useState<Direction>('S');
-  
   const prevPlayerRef = useRef<MapNode | undefined>(playerNode);
 
   // Calculate proximity for glitch effect
@@ -35,14 +31,6 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   const isGlitching = glitchIntensity > 3;
 
   useEffect(() => {
-    if (playerNode && prevPlayerRef.current) {
-      const dx = playerNode.x - prevPlayerRef.current.x;
-      const dy = playerNode.y - prevPlayerRef.current.y;
-      if (dx > 0) setPlayerDir('E');
-      if (dx < 0) setPlayerDir('W');
-      if (dy > 0) setPlayerDir('S');
-      if (dy < 0) setPlayerDir('N');
-    }
     prevPlayerRef.current = playerNode;
   }, [playerNode]);
 
@@ -187,7 +175,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                         }}
                       >
                          <div className="w-full h-full relative" style={{ transformStyle: 'preserve-3d' }}>
-                            <BlockCharacter type="player" direction={playerDir} />
+                            <BlockCharacter type="player" />
                          </div>
                       </div>
                   )}
@@ -205,7 +193,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                         }}
                       >
                          <div className="w-full h-full relative" style={{ transformStyle: 'preserve-3d' }}>
-                            <BlockCharacter type="dylan" direction="S" />
+                            <BlockCharacter type="dylan" />
                          </div>
                       </div>
                   )}
@@ -224,7 +212,7 @@ const BookOpenIcon = () => (
   </svg>
 );
 
-const BlockCharacter: React.FC<{ type: 'player' | 'dylan', direction: Direction }> = ({ type, direction }) => {
+const BlockCharacter: React.FC<{ type: 'player' | 'dylan' }> = ({ type }) => {
   const isDylan = type === 'dylan';
   const color = isDylan ? 'bg-[#991b1b]' : 'bg-[#0ea5e9]'; // Red for Dylan, Blue for Player
   const sideColor = isDylan ? 'bg-[#7f1d1d]' : 'bg-[#0284c7]';

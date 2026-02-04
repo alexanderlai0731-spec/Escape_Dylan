@@ -4,10 +4,9 @@ import { getBackgroundImage } from '../utils/assets';
 interface EnvironmentBackgroundProps {
   locationType: string;
   locationName: string;
-  proximity: number;
 }
 
-export const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({ locationType, locationName, proximity }) => {
+export const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({ locationType, locationName }) => {
   const imageUrl = getBackgroundImage(locationType, locationName);
   const [imageLoaded, setImageLoaded] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -116,9 +115,6 @@ export const EnvironmentBackground: React.FC<EnvironmentBackgroundProps> = ({ lo
     };
   }, [locationType, locationName]);
 
-  // Dynamic Styles
-  const isIndoors = locationType !== 'start' && !locationName.includes('Garden') && !locationName.includes('Path');
-  
   // REMOVED: Proximity based flicker and tunnel vision
   const flashlightOpacity = 1; 
   const flashlightSize = '300px'; 

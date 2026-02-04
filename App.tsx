@@ -8,7 +8,7 @@ import { NarrativeLog } from './components/NarrativeLog';
 import { MiniMap } from './components/MiniMap';
 import { EnvironmentBackground } from './components/EnvironmentBackground';
 import { INITIAL_STEALTH } from './constants';
-import { Play, RotateCcw, DoorOpen, Skull, BookOpen, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Move, Key } from 'lucide-react';
+import { Play, RotateCcw, DoorOpen, Skull, BookOpen, Key } from 'lucide-react';
 import { LOCATION_IMAGES } from './utils/assets';
 
 const BG_IMAGE = "https://images.unsplash.com/photo-1596627689916-2d17c7689975?q=80&w=2574&auto=format&fit=crop&sat=-100";
@@ -54,6 +54,7 @@ const App: React.FC = () => {
   // BYOK State
   const [apiKey, setApiKey] = useState('');
   const [isKeySet, setIsKeySet] = useState(false);
+  const aiEnabled = isKeySet && geminiService.isInitialized();
 
   // Graph for pathfinding
   const adjacencyGraph = useRef<Record<string, string[]>>({});
@@ -82,20 +83,34 @@ const App: React.FC = () => {
     return () => { document.body.style.overflow = 'auto'; };
   }, []);
 
+  // Optional: restore BYOK key from localStorage if present
+  useEffect(() => {
+    try {
+      const storedKey = localStorage.getItem('GEMINI_API_KEY');
+      if (storedKey) {
+        geminiService.initialize(storedKey.trim());
+        setApiKey(storedKey.trim());
+        setIsKeySet(true);
+      }
+    } catch {
+      // Ignore storage/initialization failures to keep gameplay unblocked
+    }
+  }, []);
+
   const handleKeySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (apiKey.trim()) {
       try {
         geminiService.initialize(apiKey.trim());
         setIsKeySet(true);
+        localStorage.setItem('GEMINI_API_KEY', apiKey.trim());
       } catch (err) {
-        alert("Failed to initialize AI. Please check your key.");
+        setIsKeySet(false);
       }
     }
   };
 
   const startGame = useCallback(async () => {
-    if (!isKeySet) return;
     setLoading(true);
     setView('GAME');
     setMessages([]);
@@ -104,13 +119,12 @@ const App: React.FC = () => {
     const newWorld = generateSchoolMap();
     setWorld(newWorld);
     
-    try {
-      geminiService.startNewGame();
-    } catch (e) {
-      console.error("Failed to start game session:", e);
-      setLoading(false);
-      setView('MENU');
-      return;
+    if (aiEnabled) {
+      try {
+        geminiService.startNewGame();
+      } catch (e) {
+        console.error("Failed to start game session:", e);
+      }
     }
 
     const startNode = newWorld.nodes.find(n => n.id === newWorld.playerLocationId)!;
@@ -123,18 +137,21 @@ const App: React.FC = () => {
       Objective: Find Iron Gate Key.
     `;
 
-    try {
-      // We do one initial AI call to set the mood
-      const initialResponse = await geminiService.sendAction("I stand in the rain...", context);
-      setGameState(initialResponse);
-      setMessages([{ role: 'model', text: initialResponse.narrative }]);
-    } catch (e) {
-      console.error(e);
-      setMessages([{ role: 'model', text: "Connection to the nightmare failed. (Check API Key)" }]);
-    } finally {
+    if (aiEnabled) {
+      try {
+        // We do one initial AI call to set the mood
+        const initialResponse = await geminiService.sendAction("I stand in the rain...", context);
+        setGameState(initialResponse);
+        setMessages([{ role: 'model', text: initialResponse.narrative }]);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
+      }
+    } else {
       setLoading(false);
     }
-  }, [isKeySet]);
+  }, [aiEnabled]);
 
   // --------------------------------------------------------------------------
   // GRAPH BUILDER
@@ -314,6 +331,7 @@ const App: React.FC = () => {
   // AI Context Trigger (Non-blocking)
   const triggerAiContext = async (playerNode: MapNode, dylanId: string, dist: number, hidden: boolean) => {
      if (loading) return; 
+     if (!aiEnabled) return;
      
      const dylanNode = world!.nodes.find(n => n.id === dylanId);
      const context = `
@@ -338,6 +356,11 @@ const App: React.FC = () => {
      if (!world) return;
      setLoading(true);
      setMessages(prev => [...prev, { role: 'user', text: actionText }]);
+
+     if (!aiEnabled) {
+       setLoading(false);
+       return;
+     }
 
      const playerNode = world.nodes.find(n => n.id === world.playerLocationId)!;
      const dylanNode = world.nodes.find(n => n.id === world.dylanLocationId)!;
@@ -416,48 +439,44 @@ const App: React.FC = () => {
          </h1>
          <div className="border border-[#44403c] bg-[#1c1917]/80 p-8 backdrop-blur-sm shadow-2xl">
             
-            {!isKeySet ? (
-              <div className="animate-fade-in">
-                  <div className="mb-6 flex flex-col items-center gap-2">
-                     <Key className="text-[#a8a29e]" size={32} />
-                     <h3 className="text-xl font-horror text-[#e7e5e4]">AUTHENTICATION REQUIRED</h3>
-                     <p className="text-[#a8a29e] text-sm font-serif max-w-md">
-                       Enter your Gemini API key to access the school archives.
-                     </p>
-                  </div>
-                  <form onSubmit={handleKeySubmit} className="flex flex-col gap-4">
-                     <input 
-                       type="password" 
-                       value={apiKey} 
-                       onChange={(e) => setApiKey(e.target.value)} 
-                       placeholder="Enter Gemini API Key (starts with AIza...)"
-                       className="w-full bg-[#0c0a09] border border-[#44403c] p-3 text-center text-[#e7e5e4] focus:border-[#d6d3d1] outline-none font-mono"
-                       autoFocus
-                     />
-                     <Button type="submit" variant="primary" fullWidth className="flex justify-center gap-2">
-                       INITIALIZE PROTOCOL
-                     </Button>
-                     <a 
-                       href="https://aistudio.google.com/app/apikey" 
-                       target="_blank" 
-                       rel="noopener noreferrer"
-                       className="text-[#57534e] text-xs hover:text-[#a8a29e] underline mt-2"
-                     >
-                       Don't have a key? Get one here.
-                     </a>
-                  </form>
+            <div className="animate-fade-in">
+              <p className="text-[#d6d3d1] font-serif italic mb-8 text-lg">
+                "The rain never stops. Neither does he."
+              </p>
+              <Button onClick={startGame} variant="primary" fullWidth className="text-xl py-4 flex justify-center gap-3">
+                <Play size={24} /> ENTER CAMPUS
+              </Button>
+              <div className="mt-8 border-t border-[#44403c] pt-6">
+                <div className="mb-4 flex flex-col items-center gap-2">
+                  <Key className="text-[#a8a29e]" size={24} />
+                  <h3 className="text-sm font-horror text-[#e7e5e4]">OPTIONAL AI FLAVOR</h3>
+                  <p className="text-[#a8a29e] text-xs font-serif max-w-md text-center">
+                    Add a Gemini API key to enable extra narrative. The game works without it.
+                  </p>
+                </div>
+                <form onSubmit={handleKeySubmit} className="flex flex-col gap-3">
+                  <input 
+                    type="password" 
+                    value={apiKey} 
+                    onChange={(e) => setApiKey(e.target.value)} 
+                    placeholder="Optional Gemini API Key"
+                    className="w-full bg-[#0c0a09] border border-[#44403c] p-3 text-center text-[#e7e5e4] focus:border-[#d6d3d1] outline-none font-mono"
+                  />
+                  <Button type="submit" variant="secondary" fullWidth className="flex justify-center gap-2 text-xs">
+                    ENABLE AI
+                  </Button>
+                  <a 
+                    href="https://aistudio.google.com/app/apikey" 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    className="text-[#57534e] text-xs hover:text-[#a8a29e] underline mt-1"
+                  >
+                    Get a key (optional)
+                  </a>
+                </form>
               </div>
-            ) : (
-              <div className="animate-fade-in">
-                <p className="text-[#d6d3d1] font-serif italic mb-8 text-lg">
-                  "The rain never stops. Neither does he."
-                </p>
-                <Button onClick={startGame} variant="primary" fullWidth className="text-xl py-4 flex justify-center gap-3">
-                  <Play size={24} /> ENTER CAMPUS
-                </Button>
-              </div>
-            )}
-         </div>
+            </div>
+          </div>
       </div>
     </div>
   );
@@ -470,11 +489,10 @@ const App: React.FC = () => {
          
          {/* LAYER 1: The "Real" Environment Background */}
          <div className="absolute inset-0 z-0">
-             <EnvironmentBackground 
-                locationType={currentPlayerNode.type} 
-                locationName={currentPlayerNode.name}
-                proximity={gameState.dylan_proximity}
-             />
+              <EnvironmentBackground 
+                 locationType={currentPlayerNode.type} 
+                 locationName={currentPlayerNode.name}
+              />
          </div>
 
          {/* LAYER 2: UI Header */}

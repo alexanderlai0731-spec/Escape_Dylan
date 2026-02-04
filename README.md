@@ -2,19 +2,28 @@
 <img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
 </div>
 
-# Run and deploy your AI Studio app
+# Escape Dylan: Detention
 
-This contains everything you need to run your app locally.
+## How to play (no setup required)
+- Open the published GitHub Pages link and click **ENTER CAMPUS**. The game starts immediately.
+- AI narration is **optional**. If you add a Gemini API key in the menu, you’ll get extra flavor text. The game still runs without it.
 
-View your app in AI Studio: https://ai.studio/apps/drive/1IaBzCjkZHnov7vMQ4bHqh9RzhHOkUB_x
+## Optional AI narration (BYOK)
+- Add a Gemini API key in the menu screen. The key is saved in your browser’s localStorage only.
+- No environment variables or server setup are required.
 
-## Run Locally
-
-**Prerequisites:**  Node.js
-
+## Run locally (for development)
+**Prerequisites:** Node.js
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
+2. Start the dev server:
    `npm run dev`
+
+## Manual GitHub Pages deploy (main /docs)
+1. Build the project:
+   `npm run build`
+2. Commit the generated `docs/` folder.
+3. In GitHub: **Settings → Pages → Deploy from a branch**.
+4. Select **Branch: main** and **/docs**.
+5. Save.
