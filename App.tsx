@@ -69,6 +69,7 @@ const App: React.FC = () => {
   const safeCooldownUntilRef = useRef(0);
   const safeBufferRef = useRef<Set<string>>(new Set());
   const lastTileHintRef = useRef<string | null>(null);
+  const lastKeyHintRef = useRef<string | null>(null);
   const dylanNextMoveAtRef = useRef(0);
   const dylanStateRef = useRef<{
     mode: 'patrol' | 'alert' | 'hunt';
@@ -93,6 +94,7 @@ const App: React.FC = () => {
     isHidden: false
   });
 
+  const [objectiveText, setObjectiveText] = useState('Find the Iron Gate Key.');
   const [fogOfWarEnabled, setFogOfWarEnabled] = useState(false);
 
   const [endResult, setEndResult] = useState<'WIN' | 'LOSE'>('LOSE');
@@ -250,11 +252,13 @@ const App: React.FC = () => {
     setView('GAME');
     setMessages([]);
     setPlayerStats({ inventory: [], stealth: INITIAL_STEALTH, turnCount: 0, isHidden: false });
+    setObjectiveText('Find the Iron Gate Key.');
     endPendingRef.current = false;
     encounterRef.current = { key: null, type: null };
     lastNoiseRef.current = { nodeId: null, expiresAt: 0 };
     safeCooldownUntilRef.current = 0;
     lastTileHintRef.current = null;
+    lastKeyHintRef.current = null;
     dylanNextMoveAtRef.current = 0;
     dylanStateRef.current = { mode: 'patrol', huntUntil: 0, alertUntil: 0, lastKnownPlayerId: null };
     
@@ -468,6 +472,7 @@ const App: React.FC = () => {
     if (targetNode.id === world.exitKeyLocationId && !playerStats.inventory.includes('Iron Gate Key')) {
         setPlayerStats(prev => ({ ...prev, inventory: [...prev.inventory, 'Iron Gate Key'] }));
         setMessages(prev => [...prev, { role: 'model', text: "You found the IRON GATE KEY." }]);
+        setObjectiveText('Reach the Old Basement Entrance.');
     }
 
     if (lastTileHintRef.current !== targetNode.id) {
@@ -477,6 +482,17 @@ const App: React.FC = () => {
         setMessages(prev => [...prev, { role: 'model', text: "A hiding spot. You can hold your breath here." }]);
       } else if (targetNode.type === 'exit' && !playerStats.inventory.includes('Iron Gate Key')) {
         setMessages(prev => [...prev, { role: 'model', text: "The gate is locked. Find the key." }]);
+        if (objectiveText !== 'Find the Iron Gate Key.') {
+          setObjectiveText('Find the Iron Gate Key.');
+        }
+      } else if (targetNode.type === 'office' && (targetNode.name.includes('Principal') || targetNode.name.includes('Faculty'))) {
+        setMessages(prev => [...prev, { role: 'model', text: "Administrative records live here. Important items are often kept close." }]);
+      } else if (targetNode.type === 'library' && targetNode.name.includes('Rare Books')) {
+        setMessages(prev => [...prev, { role: 'model', text: "A locked cabinet. The air smells of iron." }]);
+      } else if (targetNode.type === 'library' && targetNode.name.includes('Archive')) {
+        setMessages(prev => [...prev, { role: 'model', text: "Old ledgers, rusted clips... something metallic nearby." }]);
+      } else if (targetNode.type === 'library' && targetNode.name.includes('Whispering')) {
+        setMessages(prev => [...prev, { role: 'model', text: "A hush. The shelves hide more than books." }]);
       }
       lastTileHintRef.current = targetNode.id;
     }
@@ -489,7 +505,24 @@ const App: React.FC = () => {
          triggerAiContext(targetNode, dylanNode.id, getDistance(targetNode, dylanNode), targetNode.type === 'hide' || targetNode.type === 'safe');
     }
 
-  }, [world, playerStats, view]);
+  }, [world, playerStats, view, objectiveText]);
+
+  useEffect(() => {
+    if (!world || view !== 'GAME') return;
+    const playerNode = world.nodes.find(n => n.id === world.playerLocationId);
+    const keyNode = world.nodes.find(n => n.id === world.exitKeyLocationId);
+    if (!playerNode || !keyNode) return;
+    if (playerStats.inventory.includes('Iron Gate Key')) return;
+    const distToKey = getDistance(playerNode, keyNode);
+    if (lastKeyHintRef.current === playerNode.id) return;
+    if (distToKey <= 2) {
+      setMessages(prev => [...prev, { role: 'model', text: "The key must be close. A faint metallic clink echoes." }]);
+      lastKeyHintRef.current = playerNode.id;
+    } else if (distToKey <= 4 && Math.random() > 0.4) {
+      setMessages(prev => [...prev, { role: 'model', text: "You notice a faint metallic clink nearby." }]);
+      lastKeyHintRef.current = playerNode.id;
+    }
+  }, [world, view, playerStats.inventory]);
 
   // AI Context Trigger (Non-blocking)
   const triggerAiContext = async (playerNode: MapNode, dylanId: string, dist: number, hidden: boolean) => {
@@ -724,7 +757,7 @@ const App: React.FC = () => {
             {/* Right: Narrative HUD (Glassmorphism) */}
             <div className="flex-1 md:flex-[0.8] flex flex-col bg-[#1c1917]/80 backdrop-blur-md min-w-[320px] max-w-[450px] border-l border-[#292524]/50 z-20 shadow-2xl">
                <div className="flex-1 overflow-y-auto p-6 scroll-smooth">
-                 <GameHUD locationName={currentPlayerNode.name} proximity={gameState.dylan_proximity} stats={playerStats} />
+                  <GameHUD locationName={currentPlayerNode.name} proximity={gameState.dylan_proximity} stats={playerStats} objective={objectiveText} />
                  <NarrativeLog history={messages} isTyping={loading} />
                </div>
                

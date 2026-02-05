@@ -131,6 +131,15 @@ export const generateSchoolMap = (): GameWorld => {
   addNode(26, 24, 'hall', 'Dry Fountain');
   addNode(34, 24, 'hall', 'Courtyard Shrine');
 
+  // Lower courtyard loop + vertical connectors for alternate routes
+  for (let x = 14; x <= 46; x++) {
+    addNode(x, 26, 'hall', 'Courtyard Lower Path');
+  }
+  for (let y = 23; y <= 26; y++) {
+    addNode(20, y, 'hall', 'Courtyard Side Path');
+    addNode(40, y, 'hall', 'Courtyard Side Path');
+  }
+
   // --- 5. SOUTH COMPLEX (Cafeteria & Dorms) ---
   
   // Walkway connecting West Wing bottom to Cafeteria
@@ -206,23 +215,113 @@ export const generateSchoolMap = (): GameWorld => {
   addNode(57, 5, 'room', 'Crumbling Antechamber');
   addNode(56, 5, 'hall', 'Collapsed Hallway');
 
+  const buildGraph = (mapNodes: MapNode[]) => {
+    const graph: Record<string, string[]> = {};
+    const nodeMap: Record<string, MapNode> = {};
+    mapNodes.forEach(n => { nodeMap[`${n.x},${n.y}`] = n; });
+    mapNodes.forEach(node => {
+      const neighbors: string[] = [];
+      [[0,1],[0,-1],[1,0],[-1,0]].forEach(([dx, dy]) => {
+        const key = `${node.x + dx},${node.y + dy}`;
+        if (nodeMap[key]) neighbors.push(nodeMap[key].id);
+      });
+      graph[node.id] = neighbors;
+    });
+    return graph;
+  };
+
+  const shortestPathLength = (startId: string, targetId: string, graph: Record<string, string[]>) => {
+    if (startId === targetId) return 0;
+    const queue: Array<{ id: string; dist: number }> = [{ id: startId, dist: 0 }];
+    const visited = new Set([startId]);
+    while (queue.length) {
+      const { id, dist } = queue.shift()!;
+      for (const neighbor of graph[id] || []) {
+        if (visited.has(neighbor)) continue;
+        if (neighbor === targetId) return dist + 1;
+        visited.add(neighbor);
+        queue.push({ id: neighbor, dist: dist + 1 });
+      }
+    }
+    return Infinity;
+  };
+
+  const reachableFrom = (startId: string, graph: Record<string, string[]>) => {
+    const visited = new Set([startId]);
+    const queue = [startId];
+    while (queue.length) {
+      const id = queue.shift()!;
+      for (const neighbor of graph[id] || []) {
+        if (visited.has(neighbor)) continue;
+        visited.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+    return visited;
+  };
+
+  const hasCycle = (graph: Record<string, string[]>, nodesSet: Set<string>) => {
+    const visited = new Set<string>();
+    const dfs = (node: string, parent: string | null): boolean => {
+      visited.add(node);
+      for (const neighbor of graph[node] || []) {
+        if (!nodesSet.has(neighbor)) continue;
+        if (!visited.has(neighbor)) {
+          if (dfs(neighbor, node)) return true;
+        } else if (neighbor !== parent) {
+          return true;
+        }
+      }
+      return false;
+    };
+    for (const node of nodesSet) {
+      if (!visited.has(node)) {
+        if (dfs(node, null)) return true;
+      }
+    }
+    return false;
+  };
+
   // --- OBJECTIVES ---
   // Key Logic - random spot in offices or special rooms
-  const keyNodes = nodes.filter(n => 
-      n.name.includes('Principal') || 
-      n.name.includes('Prep') || 
-      n.name.includes('Rare Books')
-  );
-  const keyLocation = keyNodes.length > 0 
-      ? keyNodes[Math.floor(Math.random() * keyNodes.length)] 
-      : nodes[nodes.length - 1];
+  const keyCandidateNames = [
+    'Principal\'s Office',
+    'Rare Books Section',
+    'Archive Nook',
+    'Whispering Alcove',
+    'Faculty Room'
+  ];
+  const keyNodes = nodes.filter(n => keyCandidateNames.includes(n.name));
+  const keyFallback = keyNodes.length > 0 ? keyNodes[0] : nodes[nodes.length - 1];
+  const graph = buildGraph(nodes);
+  const playerStart = nodes.find(n => n.name === 'School Gates') || nodes[0];
+  const exitNode = nodes.find(n => n.type === 'exit') || nodes[nodes.length - 1];
+  const reachable = reachableFrom(playerStart.id, graph);
+  const loopExists = hasCycle(graph, reachable);
+  const MIN_START_KEY = 8;
+  const MIN_KEY_EXIT = 10;
+  const MIN_START_EXIT = 12;
+  const startExitDist = shortestPathLength(playerStart.id, exitNode.id, graph);
+
+  let keyLocation = keyFallback;
+  if (keyNodes.length) {
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const candidate = keyNodes[Math.floor(Math.random() * keyNodes.length)];
+      const startKeyDist = shortestPathLength(playerStart.id, candidate.id, graph);
+      const keyExitDist = shortestPathLength(candidate.id, exitNode.id, graph);
+      const reachableKey = startKeyDist !== Infinity;
+      const reachableExit = startExitDist !== Infinity;
+      const spacingOk = startKeyDist >= MIN_START_KEY && keyExitDist >= MIN_KEY_EXIT && startExitDist >= MIN_START_EXIT;
+      if (reachableKey && reachableExit && spacingOk && loopExists) {
+        keyLocation = candidate;
+        break;
+      }
+    }
+  }
   
   // Dylan Spawn (Far away in Auditorium or Dorms)
   const dylanLocation = nodes.find(n => n.name.includes('Backstage')) || nodes.find(n => n.name.includes('Laundry')) || nodes[nodes.length-1];
   
-  // Player Start
-  const playerStart = nodes.find(n => n.name === 'School Gates') || nodes[0];
-
   return {
     nodes,
     width,

@@ -6,14 +6,19 @@ interface GameHUDProps {
   locationName: string;
   proximity: number;
   stats: PlayerStats;
+  objective: string;
 }
 
-export const GameHUD: React.FC<GameHUDProps> = ({ locationName, proximity, stats }) => {
+export const GameHUD: React.FC<GameHUDProps> = ({ locationName, proximity, stats, objective }) => {
   // Proximity Logic - Red scale for horror
   const proximityColor = proximity < 40 ? 'text-[#a8a29e]' : proximity < 80 ? 'text-[#b91c1c]' : 'text-[#ef4444] animate-pulse drop-shadow-[0_0_10px_rgba(239,68,68,0.8)]';
   
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 p-4 bg-[#1c1917]/80 backdrop-blur-md border border-[#44403c]/50 rounded-sm shadow-2xl">
+    <div className="mb-6 p-4 bg-[#1c1917]/80 backdrop-blur-md border border-[#44403c]/50 rounded-sm shadow-2xl">
+      <div className="mb-3 text-[10px] uppercase tracking-widest font-bold text-[#a8a29e]">
+        Objective: <span className="text-[#e7e5e4] font-serif normal-case tracking-normal">{objective}</span>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
       {/* Location */}
       <div className="flex items-center gap-3 border-r border-[#44403c]/50 pr-4">
         <div className="text-[#d6d3d1]">
@@ -64,6 +69,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ locationName, proximity, stats
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
